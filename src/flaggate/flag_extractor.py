@@ -328,12 +328,10 @@ def extract_help_spec(binary: str, text: str, probe_argv: Optional[List[str]] = 
         if m_git and in_cmd_section:
             spec.subcommands.add(m_git.group(1))
 
-    # Always recognize universal help/version flags if help text itself exists
-    if spec.flags and not spec.uses_windows_slash:
-        if "--help" in text:
-            spec.flags.add("--help")
-        if re.search(r"(?<![A-Za-z0-9-])-h(?![A-Za-z0-9-])", text):
-            spec.flags.add("-h")
+    # Always recognize universal help flags on standard POSIX CLIs (git -h omits --help)
+    if spec.flags and not spec.uses_windows_slash and not spec.uses_single_dash_long:
+        spec.flags.add("--help")
+        spec.flags.add("-h")
 
     return spec
 

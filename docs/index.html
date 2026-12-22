@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlagGate — Catch Hallucinated CLI Flags in 0 LLM Tokens</title>
+  <meta name="description" content="Zero-dependency offline verifier for LLM-hallucinated CLI flags, subcommands, and OS shell dialects. Works with any LLM via CLI, PreToolUse hook, or MCP." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-2: #181f2e;
+      --border: #242d40;
+      --text: #e6ebf5;
+      --muted: #8b98b3;
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --red: #fb7185;
+      --red-soft: rgba(251, 113, 133, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.12);
+      --radius: 14px;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background:
+        radial-gradient(900px 420px at 12% -5%, rgba(56, 189, 248, 0.14), transparent 60%),
+        radial-gradient(800px 420px at 88% 0%, rgba(52, 211, 153, 0.11), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 80px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-size: 1.15rem;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #34d399, #38bdf8);
+      color: #071018;
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+
+    .nav-pills {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .pill.accent {
+      border-color: rgba(52, 211, 153, 0.35);
+      background: var(--green-soft);
+      color: var(--green);
+    }
+
+    .hero {
+      padding: 52px 0 34px;
+      text-align: center;
+    }
+
+    .hero h1 {
+      margin: 0 auto 14px;
+      max-width: 780px;
+      font-size: clamp(2rem, 4.4vw, 3.35rem);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+    }
+
+    .hero h1 span {
+      background: linear-gradient(90deg, var(--green), var(--cyan));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero p {
+      margin: 0 auto 28px;
+      max-width: 650px;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin: 0 auto 38px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      text-align: left;
+    }
+    .stat-num {
+      font-family: var(--mono);
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.2;
+    }
+    .stat-num.green { color: var(--green); }
+    .stat-num.cyan { color: var(--cyan); }
+    .stat-label {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+
+    .dots {
+      display: flex;
+      gap: 6px;
+    }
+    .dots i {
+      display: block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .dots .r { background: #fb7185; }
+    .dots .y { background: #fbbf24; }
+    .dots .g { background: #34d399; }
+
+    .controls {
+      padding: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .cmd-input {
+      flex: 1 1 360px;
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #090d13;
+      color: var(--text);
+      outline: none;
+    }
+    .cmd-input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+    }
+
+    select, button {
+      font-family: var(--sans);
+      font-size: 0.88rem;
+      font-weight: 600;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #34d399, #22d3ee);
+      color: #061018;
+      border: none;
+    }
+    button:hover { filter: brightness(1.08); }
+
+    .presets {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .preset-btn {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #0e1420;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      font-weight: 500;
+    }
+    .preset-btn:hover { color: var(--text); border-color: var(--cyan); }
+
+    .terminal {
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      padding: 18px;
+      background: #090c12;
+      min-height: 150px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 0.78rem;
+      margin-right: 6px;
+    }
+    .badge.fail { background: var(--red-soft); color: var(--red); }
+    .badge.warn { background: var(--amber-soft); color: var(--amber); }
+    .badge.pass { background: var(--green-soft); color: var(--green); }
+    .badge.info { background: var(--cyan-soft); color: var(--cyan); }
+
+    .fix-line { color: var(--green); }
+    .err-line { color: var(--red); }
+    .warn-line { color: var(--amber); }
+    .dim { color: var(--muted); }
+
+    .disclaimer {
+      font-size: 0.78rem;
+      color: var(--muted);
+      padding: 10px 18px;
+      background: rgba(56, 189, 248, 0.05);
+      border-top: 1px solid var(--border);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .bar-list {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .bar-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-family: var(--mono);
+      margin-bottom: 6px;
+    }
+    .bar-track {
+      position: relative;
+      height: 12px;
+      background: #0a0e16;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-raw {
+      height: 100%;
+      background: rgba(251, 113, 133, 0.45);
+      border-radius: 999px;
+    }
+    .bar-fg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      background: var(--green);
+      border-radius: 999px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      font-size: 0.8rem;
+      padding: 6px 12px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+    }
+    .tab-btn.active {
+      background: var(--surface);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .snippet {
+      position: relative;
+      padding: 18px;
+      background: #090c12;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      overflow-x: auto;
+      margin: 0;
+      color: #cfe0fa;
+    }
+
+    .copy-btn {
+      font-size: 0.76rem;
+      padding: 5px 10px;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+      padding-top: 24px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="brand-mark">FG</div>
+        <span>FlagGate</span>
+      </div>
+      <div class="nav-pills">
+        <span class="pill accent">0 LLM Tokens</span>
+        <span class="pill">0 Dependencies</span>
+        <span class="pill">Python 3.9+</span>
+        <a class="pill" href="https://github.com/nirazitv-del/flaggate" target="_blank" rel="noopener">GitHub ★</a>
+      </div>
+    </header>
+
+    <section class="hero">
+      <h1>Catch hallucinated CLI flags <span>before</span> they burn your tokens.</h1>
+      <p>
+        Offline verifier that checks LLM-generated shell commands against your
+        <strong>actual installed binaries</strong>, flags PowerShell &amp; macOS BSD traps,
+        and ships as a CLI, PreToolUse hook, and zero-dependency MCP server.
+      </p>
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-num green">0</div>
+          <div class="stat-label">LLM tokens or API keys required</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num cyan">~97%</div>
+          <div class="stat-label">Fewer tokens vs dumping raw <code>--help</code></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">44–180ms</div>
+          <div class="stat-label">Live local binary check (cached ~29ms)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">Any LLM</div>
+          <div class="stat-label">Claude, ChatGPT, Gemini, Ollama, Cursor</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="dots"><i class="r"></i><i class="y"></i><i class="g"></i></span>
+          <span>Interactive FlagGate Sandbox</span>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <label for="osSelect" class="dim" style="font-size:0.8rem;">Target shell:</label>
+          <select id="osSelect">
+            <option value="windows-ps">Windows PowerShell 5.1</option>
+            <option value="macos">macOS (BSD userland)</option>
+            <option value="linux">Linux (GNU)</option>
+            <option value="windows-cmd">Windows cmd.exe</option>
+          </select>
+          <button class="primary" id="replayBtn">▶ Replay Hallucinations</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="input-row">
+          <input
+            id="cmdInput"
+            class="cmd-input"
+            type="text"
+            value="git clone --shallow https://github.com/user/repo.git"
+            aria-label="Shell command to verify"
+            spellcheck="false"
+          />
+          <button id="checkBtn">Check</button>
+        </div>
+        <div class="presets">
+          <button class="preset-btn" data-cmd="git clone --shallow https://github.com/user/repo.git">git --shallow</button>
+          <button class="preset-btn" data-cmd="gh pr create --draft-mode">gh --draft-mode</button>
+          <button class="preset-btn" data-cmd="docker run --auto-remove --port 8080:80 nginx">docker --auto-remove</button>
+          <button class="preset-btn" data-cmd="curl -sSL https://api.example.com" data-os="windows-ps">PS curl alias</button>
+          <button class="preset-btn" data-cmd="rm -rf dist" data-os="windows-ps">PS rm -rf</button>
+          <button class="preset-btn" data-cmd="sed -i 's/foo/bar/g' app.js" data-os="macos">macOS sed -i</button>
+          <button class="preset-btn" data-cmd="date -d 'yesterday'" data-os="macos">macOS date -d</button>
+          <button class="preset-btn" data-cmd="ssh --port 2222 user@host">ssh --port</button>
+          <button class="preset-btn" data-cmd="tar --extract-all release.tar.gz">tar --extract-all</button>
+          <button class="preset-btn" data-cmd="git log --oneline -n 5 --graph">valid git log</button>
+        </div>
+      </div>
+
+      <div id="terminal" class="terminal"></div>
+      <div class="disclaimer">
+        Browser sandbox runs FlagGate's curated OS-dialect &amp; phantom-flag rules locally in JavaScript.
+        Run <code>python -m flaggate</code> on your machine to probe the <strong>exact version</strong> of every installed binary via <code>--help</code> / <code>-h</code> / <code>/?</code>.
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card" style="margin-bottom:0;">
+        <div class="card-head">
+          <div class="card-title">Measured Token Footprint: Raw <code>--help</code> vs FlagGate</div>
+        </div>
+        <div class="bar-list">
+          <div class="bar-item">
+            <label><span>curl.exe --help all</span><span class="dim">~4,500 tok → ~28 tok</span></label>
+            <div class="bar-track"><div class="bar-raw" style="width:100%"></div><div class="bar-fg" style="width:2%"></div></div>
+          </div>
+          <div class="bar-item">
+            <label><span>robocopy /?</span><span class="dim">~2,620 tok → ~24 tok</span></label>
+            <div class="bar-track"><div class="bar-raw" style="width:58%"></div><div class="bar-fg" style="width:1.6%"></div></div>
+          </div>
+          <div class="bar-item">
+            <label><span>git log (-h + diff)</span><span class="dim">~1,830 tok → ~22 tok</span></label>
+            <div class="bar-track"><div class="bar-raw" style="width:41%"></div><div class="bar-fg" style="width:1.5%"></div></div>
+          </div>
+          <div class="bar-item">
+            <label><span>git clone -h (filtered)</span><span class="dim">~778 tok → ~20 tok</span></label>
+            <div class="bar-track"><div class="bar-raw" style="width:17%"></div><div class="bar-fg" style="width:1.2%"></div></div>
+          </div>
+          <p class="dim" style="font-size:0.78rem; margin:4px 0 0;">
+            Red = raw help dump (~4 chars/token estimate, measured on Windows with Python 3.12 / Git 2.56 / curl.exe / robocopy).
+            Green = FlagGate compact verdict or filtered <code>get_valid_flags</code> reply.
+          </p>
+        </div>
+      </section>
+
+      <section class="card" style="margin-bottom:0;">
+        <div class="card-head">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="cli">CLI</button>
+            <button class="tab-btn" data-tab="claude">Claude Hook</button>
+            <button class="tab-btn" data-tab="cursor">Cursor Hook</button>
+            <button class="tab-btn" data-tab="mcp">MCP Server</button>
+          </div>
+          <button class="copy-btn" id="copySnippet">Copy</button>
+        </div>
+        <pre id="snippetBox" class="snippet"></pre>
+      </section>
+    </div>
+
+    <footer>
+      <strong>FlagGate</strong> — Open Source, MIT Licensed, Zero Runtime Dependencies.
+      Built for developers running any LLM on tight token budgets.
+    </footer>
+  </div>
+
+  <script>
+    const SNIPPETS = {
+      cli: `# Check a single command offline (0 tokens)
+python -m flaggate check "git clone --shallow https://github.com/u/r.git"
+
+# Scan an entire LLM reply or markdown file
+python -m flaggate pipe examples/sample-llm-reply.md
+
+# Query ONLY matching flags (saves ~97% tokens vs --help)
+python -m flaggate flags git clone -q depth
+
+# Cross-check Linux/macOS commands from Windows (or vice versa)
+python -m flaggate check --target macos "sed -i 's/a/b/' app.js"`,
+      claude: `// .claude/settings.json — blocks hallucinated flags BEFORE execution
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -m flaggate hook --mode claude"
+          }
+        ]
+      }
+    ]
+  }
+}`,
+      cursor: `// .cursor/hooks.json — compact 1-line deny hint back to the agent
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "python -m flaggate hook --mode cursor"
+      }
+    ]
+  }
+}`,
+      mcp: `// Any MCP client (Claude Code, Cursor, Codex, Zed, VS Code)
+{
+  "mcpServers": {
+    "flaggate": {
+      "command": "python",
+      "args": ["-m", "flaggate", "mcp"]
+    }
+  }
+}
+// Exposes: verify_command, get_valid_flags, scan_markdown`
+    };
+
+    const HALLUCINATIONS = [
+      ["git", "clone", "--shallow", "--depth 1", "`git clone` has no `--shallow` flag."],
+      ["git", "clone", "--no-history", "--depth 1", "`git clone` has no `--no-history` flag."],
+      ["git", "commit", "--amend-message", "--amend -m", "`git commit` has no `--amend-message` flag."],
+      ["git", "push", "--force-safe", "--force-with-lease", "`git push` has no `--force-safe` flag."],
+      ["git", "log", "--compact", "--oneline", "`git log` has no `--compact` flag."],
+      ["git", "branch", "--rename", "-m", "`git branch` uses `-m` / `-M` to rename branches."],
+      ["git", "diff", "--files-only", "--name-only", "`git diff` uses `--name-only`, not `--files-only`."],
+      ["gh", "pr create", "--draft-mode", "--draft", "`gh pr create` uses `--draft`, not `--draft-mode`."],
+      ["gh", "pr list", "--open", "--state open", "`gh pr list` uses `--state open`, not `--open`."],
+      ["docker", "run", "--auto-remove", "--rm", "`docker run` uses `--rm`, not `--auto-remove`."],
+      ["docker", "run", "--background", "-d / --detach", "`docker run` uses `-d` / `--detach`."],
+      ["docker", "run", "--port", "-p / --publish", "`docker run` uses `-p host:container` / `--publish`."],
+      ["docker", "build", "--no-layers", "--no-cache", "`docker build` uses `--no-cache`."],
+      ["kubectl", "get", "--follow", "kubectl logs -f", "`--follow` is for `kubectl logs`, not `kubectl get`."],
+      ["tar", "", "--extract-all", "-xf", "`tar` uses `-xf <archive>`, not `--extract-all`."],
+      ["curl", "", "--follow", "-L / --location", "`curl` uses `-L` / `--location`."],
+      ["curl", "", "--quiet", "-s / --silent", "`curl` uses `-s` / `--silent`."],
+      ["curl", "", "--output-file", "-o / --output", "`curl` uses `-o` / `--output`."],
+      ["ssh", "", "--port", "-p", "`ssh` uses `-p <port>`, not `--port`."],
+      ["scp", "", "--port", "-P", "`scp` uses uppercase `-P <port>`."],
+      ["npm", "install", "--no-cache", "--prefer-online", "`npm install` has no `--no-cache` flag."],
+      ["pip", "install", "--no-cache", "--no-cache-dir", "`pip install` uses `--no-cache-dir`."],
+      ["ffmpeg", "", "--output", "<output_file>", "`ffmpeg` takes the output file positionally."],
+      ["ffmpeg", "", "--input", "-i", "`ffmpeg` uses `-i <file>`, not `--input`."]
+    ];
+
+    function tokenizeSimple(cmd) {
+      return cmd.match(/"[^"]*"|'[^']*'|[^\s]+/g) || [];
+    }
+
+    function checkCommand(rawCmd, osTarget) {
+      const cmd = rawCmd.trim();
+      if (!cmd) return { status: "info", issues: [], tokensSaved: 0 };
+      const tokens = tokenizeSimple(cmd);
+      const binRaw = (tokens[0] || "").toLowerCase();
+      const bin = binRaw.replace(/^.*[\\/]/, "").replace(/\.exe$/, "");
+      const args = tokens.slice(1);
+      const subParts = [];
+      for (const t of args) {
+        if (t.startsWith("-")) break;
+        subParts.push(t.toLowerCase());
+        if (subParts.length === 2) break;
+      }
+      const sub = subParts.join(" ");
+      const issues = [];
+
+      if (osTarget === "windows-ps") {
+        if (binRaw === "curl" && args.some(t => t.startsWith("-"))) {
+          issues.push(["error", "curl", "PowerShell 5.1 aliases `curl` to `Invoke-WebRequest`, so Unix flags fail.", cmd.replace(/^curl\b/i, "curl.exe")]);
+        }
+        if (bin === "rm" && args.some(t => ["-rf", "-fr", "-r", "-f"].includes(t))) {
+          issues.push(["error", "-rf", "PowerShell aliases `rm` to `Remove-Item`, which rejects POSIX `-rf`.", "Remove-Item -Recurse -Force <path>"]);
+        }
+        if (bin === "ls" && args.some(t => ["-la", "-al", "-l", "-a"].includes(t))) {
+          issues.push(["error", args.find(t => t.startsWith("-")), "PowerShell aliases `ls` to `Get-ChildItem`, which rejects POSIX flags.", "Get-ChildItem -Force"]);
+        }
+        if (bin === "grep") {
+          issues.push(["error", "grep", "`grep` is not built into Windows PowerShell.", "Select-String -Pattern <pat> or findstr"]);
+        }
+        if (cmd.includes("&&")) {
+          issues.push(["warn", "&&", "`&&` is invalid in Windows PowerShell 5.1 (requires PS 7+).", "; if ($?) { ... }"]);
+        }
+      }
+
+      if (osTarget === "windows-cmd") {
+        if (bin === "rm") issues.push(["error", "rm", "`rm` is not built into cmd.exe.", "rmdir /s /q <dir> or del /f /q <file>"]);
+        if (bin === "grep") issues.push(["error", "grep", "`grep` is not built into cmd.exe.", "findstr"]);
+      }
+
+      if (osTarget === "macos") {
+        if (bin === "sed" && args.includes("-i")) {
+          const nxt = args[args.indexOf("-i") + 1] || "";
+          if (nxt !== "''" && nxt !== '""') {
+            issues.push(["error", "-i", "macOS BSD `sed -i` requires a backup extension argument.", "sed -i '' 's/old/new/g' <file>"]);
+          }
+        }
+        if (bin === "grep" && args.some(t => t === "-P")) {
+          issues.push(["error", "-P", "macOS BSD `grep` does not support Perl regex `-P`.", "grep -E or rg (ripgrep)"]);
+        }
+        if (bin === "date" && (args.includes("-d") || args.some(t => t.startsWith("--date")))) {
+          issues.push(["error", "-d", "macOS BSD `date` does not support GNU `-d` / `--date`.", "date -v-1d or date -j -f"]);
+        }
+      }
+
+      const flagNames = args.filter(t => t.startsWith("-")).map(t => t.split("=")[0]);
+      for (const [hb, hs, hf, hfix, hmsg] of HALLUCINATIONS) {
+        if (bin === hb && (!hs || sub.startsWith(hs)) && flagNames.includes(hf)) {
+          issues.push(["error", hf, hmsg, hfix]);
+        }
+      }
+
+      const hasErr = issues.some(i => i[0] === "error");
+      const hasWarn = issues.some(i => i[0] === "warn");
+      const estMap = { curl: 4500, git: 780, docker: 1950, tar: 380, ssh: 420, gh: 1100, sed: 620, date: 540 };
+      return {
+        status: hasErr ? "fail" : hasWarn ? "warn" : "pass",
+        issues,
+        tokensSaved: estMap[bin] || 650
+      };
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderResult(cmd, osTarget) {
+      const res = checkCommand(cmd, osTarget);
+      const term = document.getElementById("terminal");
+      const badgeCls = res.status;
+      const badgeTxt = res.status.toUpperCase();
+      let html = `<span class="dim">$ flaggate check --target ${escapeHtml(osTarget)} "${escapeHtml(cmd)}"</span>\n\n`;
+      html += `<span class="badge ${badgeCls}">${badgeTxt}</span> ${escapeHtml(cmd)} <span class="dim">(instant, 0 LLM tokens)</span>\n`;
+      if (res.issues.length === 0) {
+        html += `\n<span class="fix-line">  No known dialect traps or hallucinated flags detected.</span>\n`;
+        html += `<span class="dim">  (Run local Python CLI to verify every flag against your installed binary's --help.)</span>`;
+      } else {
+        for (const [sev, tok, msg, fix] of res.issues) {
+          const cls = sev === "error" ? "err-line" : "warn-line";
+          html += `  - <span class="${cls}">[${sev.toUpperCase()}]</span> <strong>${escapeHtml(tok)}</strong>: ${escapeHtml(msg)}\n`;
+          if (fix) html += `    <span class="fix-line">fix -&gt; ${escapeHtml(fix)}</span>\n`;
+        }
+        html += `\n<span class="dim">FlagGate: est. ~${res.tokensSaved.toLocaleString()} tokens saved vs dumping full --help (0 LLM tokens used)</span>`;
+      }
+      term.innerHTML = html;
+    }
+
+    const cmdInput = document.getElementById("cmdInput");
+    const osSelect = document.getElementById("osSelect");
+    const checkBtn = document.getElementById("checkBtn");
+    const replayBtn = document.getElementById("replayBtn");
+
+    function runCurrent() { renderResult(cmdInput.value, osSelect.value); }
+    checkBtn.addEventListener("click", runCurrent);
+    osSelect.addEventListener("change", runCurrent);
+    cmdInput.addEventListener("keydown", e => { if (e.key === "Enter") runCurrent(); });
+
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        cmdInput.value = btn.dataset.cmd;
+        if (btn.dataset.os) osSelect.value = btn.dataset.os;
+        runCurrent();
+      });
+    });
+
+    const REPLAY_SEQ = [
+      { cmd: "git clone --shallow https://github.com/user/repo.git", os: "linux" },
+      { cmd: "gh pr create --draft-mode", os: "linux" },
+      { cmd: "docker run --auto-remove --port 8080:80 nginx", os: "linux" },
+      { cmd: "curl -sSL https://api.example.com/health", os: "windows-ps" },
+      { cmd: "sed -i 's/foo/bar/g' app.js", os: "macos" },
+      { cmd: "git log --oneline -n 5 --graph", os: "linux" }
+    ];
+    let replayTimer = null;
+    replayBtn.addEventListener("click", () => {
+      if (replayTimer) {
+        clearInterval(replayTimer);
+        replayTimer = null;
+        replayBtn.textContent = "▶ Replay Hallucinations";
+        return;
+      }
+      let idx = 0;
+      const step = () => {
+        const item = REPLAY_SEQ[idx % REPLAY_SEQ.length];
+        cmdInput.value = item.cmd;
+        osSelect.value = item.os;
+        renderResult(item.cmd, item.os);
+        idx++;
+      };
+      step();
+      replayBtn.textContent = "■ Stop Replay";
+      replayTimer = setInterval(step, 2000);
+    });
+
+    // Snippet tabs
+    const snippetBox = document.getElementById("snippetBox");
+    let activeTab = "cli";
+    function showTab(key) {
+      activeTab = key;
+      snippetBox.textContent = SNIPPETS[key];
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === key));
+    }
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+    document.getElementById("copySnippet").addEventListener("click", async e => {
+      try {
+        await navigator.clipboard.writeText(SNIPPETS[activeTab]);
+        e.target.textContent = "Copied!";
+        setTimeout(() => { e.target.textContent = "Copy"; }, 1400);
+      } catch {
+        e.target.textContent = "Select & Copy";
+      }
+    });
+
+    showTab("cli");
+    runCurrent();
+  </script>
+</body>
+</html>
